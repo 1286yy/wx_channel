@@ -13,7 +13,7 @@ import (
 const sqliteDriverName = "sqlite"
 
 func sqliteDataSourceName(path string) string {
-	return path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)"
+	return path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_time_format=sqlite"
 }
 
 // DB 是全局数据库实例

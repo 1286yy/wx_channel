@@ -53,20 +53,26 @@ jobs:
       - name: Restore SunnyNet binary resources
         shell: pwsh
         run: |
-          $sunnyNet = go mod download -json github.com/qtgolang/SunnyNet@v1.0.3 | ConvertFrom-Json
-          if ($sunnyNet.Error) {
-            throw "Unable to download SunnyNet v1.0.3: $($sunnyNet.Error.Err)"
+          $resourceCommit = '505b77b76da5872e8466a327dc6e574c42f7700c'
+          $resources = @(
+            @{ Architecture = 'win32'; Blob = '4babd31cefabef6cb74c5d3c004ac8c8b5a24280' },
+            @{ Architecture = 'x64'; Blob = 'e68fd1eb32a40875df3f56ef33047cfad4e33d67' }
+          )
+
+          foreach ($resource in $resources) {
+            $targetDirectory = "pkg\sunnynet\Resource\nfapi\dll\$($resource.Architecture)"
+            $targetFile = Join-Path $targetDirectory 'nfapi.dll'
+            $resourceUrl = "https://raw.githubusercontent.com/qtgolang/SunnyNet/$resourceCommit/src/Resource/nfapi/dll/$($resource.Architecture)/nfapi.dll"
+
+            New-Item -ItemType Directory -Force -Path $targetDirectory | Out-Null
+            Invoke-WebRequest -Uri $resourceUrl -OutFile $targetFile
+
+            if ((git hash-object $targetFile) -ne $resource.Blob) {
+              throw "SunnyNet resource hash mismatch: $targetFile"
+            }
           }
 
-          $sourceDllDirectory = Join-Path $sunnyNet.Dir 'Resource\nfapi\dll'
-          $targetDllDirectory = 'pkg\sunnynet\Resource\nfapi\dll'
-          if (-not (Test-Path $sourceDllDirectory)) {
-            throw "SunnyNet module cache does not contain the required nfapi DLLs: $sourceDllDirectory"
-          }
-
-          New-Item -ItemType Directory -Force -Path $targetDllDirectory | Out-Null
-          Copy-Item (Join-Path $sourceDllDirectory '*') -Destination $targetDllDirectory -Recurse -Force
-          Get-ChildItem $targetDllDirectory -Recurse -File | Select-Object FullName, Length
+          Get-ChildItem 'pkg\sunnynet\Resource\nfapi\dll' -Recurse -File | Select-Object FullName, Length
 
       - name: Test and build
         shell: pwsh

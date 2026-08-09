@@ -77,6 +77,8 @@ jobs:
       - name: Test and build
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $env:CGO_ENABLED = '1'
           $env:CGO_CFLAGS = '-O2 -g -std=gnu17'
           gcc --version

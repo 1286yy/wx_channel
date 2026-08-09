@@ -11,7 +11,6 @@ require (
 	github.com/fatih/color v1.17.0
 	github.com/google/uuid v1.6.0
 	github.com/json-iterator/go v1.1.12
-	github.com/mattn/go-sqlite3 v1.14.32
 	github.com/prometheus/client_golang v1.23.2
 	github.com/qtgolang/SunnyNet v1.0.3
 	github.com/rhysd/go-github-selfupdate v1.2.3
@@ -19,6 +18,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.11.1
+	modernc.org/sqlite v1.33.1
 )
 
 require (
@@ -173,6 +173,5 @@ require (
 	modernc.org/libc v1.61.0 // indirect
 	modernc.org/mathutil v1.6.0 // indirect
 	modernc.org/memory v1.8.0 // indirect
-	modernc.org/sqlite v1.33.1 // indirect
 	zombiezen.com/go/sqlite v1.4.0 // indirect
 )

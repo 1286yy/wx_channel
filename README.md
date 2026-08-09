@@ -40,6 +40,8 @@
 - ✅ **批量处理**：支持批量下载，一次搞定几十上百个视频
 - ✅ **自动解密**：加密视频自动解密，下载即可播放
 - ✅ **智能去重**：自动识别已下载视频，避免重复
+- ✅ **批量画质选择**：批量任务可选原始画质、最高可用画质或指定分辨率
+- ✅ **仅下载音频**：批量提取为通用 MP3 文件（需要 FFmpeg）
 - ✅ **无感雷达**：默认关闭，通过 `config.yaml` 中的 `radar_enabled` 显式启用
 - ✅ **完整记录**：自动记录所有下载信息，便于管理
 - ✅ **命名模板**：支持通过 `download_filename_template` 自定义批量下载文件名
@@ -241,6 +243,9 @@ WX_CHANNEL_LOG_MAX_MB=5
 # 并发配置
 WX_CHANNEL_DOWNLOAD_CONCURRENCY=5
 WX_CHANNEL_DOWNLOAD_TIMEOUT=30
+
+# FFmpeg 路径（仅下载音频时使用；也可将 ffmpeg.exe 放在程序同目录）
+WX_CHANNEL_FFMPEG_PATH=C:\Tools\ffmpeg\bin\ffmpeg.exe
 ```
 
 📖 **完整配置**：[配置文档](docs/CONFIGURATION.md)

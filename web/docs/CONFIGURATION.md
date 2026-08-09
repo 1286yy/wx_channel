@@ -72,6 +72,10 @@ WX_CHANNEL_DOWNLOAD_CONCURRENCY=2
 
 # 批量下载重试次数（默认：3）
 WX_CHANNEL_DOWNLOAD_RETRY_COUNT=3
+
+# FFmpeg 可执行文件路径（可选，仅下载音频时使用）
+# 未设置时会依次检查程序同目录和系统 PATH
+WX_CHANNEL_FFMPEG_PATH=C:\Tools\ffmpeg\bin\ffmpeg.exe
 ```
 
 #### UI 功能开关

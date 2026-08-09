@@ -661,6 +661,29 @@
                             style="font-family: monospace; font-size: 13px;"></textarea>
                         <div class="form-hint">支持从浏览记录页面导出的 JSON 格式</div>
                     </div>
+                    <div class="form-group" style="display: flex; gap: 16px; flex-wrap: wrap;">
+                        <div style="min-width: 220px; flex: 1;">
+                            <label for="batchOutputMode">下载内容</label>
+                            <select id="batchOutputMode" class="filter-btn" style="width: 100%;" onchange="toggleConsoleBatchQuality()">
+                                <option value="video">视频</option>
+                                <option value="audio">仅音频（MP3）</option>
+                            </select>
+                        </div>
+                        <div style="min-width: 220px; flex: 1;">
+                            <label for="batchQualitySelect">视频清晰度</label>
+                            <select id="batchQualitySelect" class="filter-btn" style="width: 100%;">
+                                <option value="original">原始画质（默认）</option>
+                                <option value="best">最高可用清晰度</option>
+                                <option value="1080">1080P</option>
+                                <option value="720">720P</option>
+                                <option value="480">480P</option>
+                                <option value="360">360P</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-hint" id="batchOutputHint" style="margin-top: -12px; margin-bottom: 20px;">
+                        JSON 中包含 spec 画质数据时可自动匹配；否则沿用该条记录现有的视频地址。
+                    </div>
                     <div class="form-group">
                         <label class="checkbox-label">
                             <input type="checkbox" id="forceRedownload">
@@ -1864,6 +1887,7 @@
     <script src="js/ui.js?v=1764987636"></script>
     <script src="js/radar.js?v=1764987636"></script>
     <script src="js/pages-browse.js?v=1764987636"></script>
+    <script src="js/batch-options.js?v=1"></script>
     <script src="js/pages-download.js?v=1764987636"></script>
     <script src="js/pages-settings.js?v=1764987636"></script>
     <script src="js/video-player.js?v=1764987636"></script>

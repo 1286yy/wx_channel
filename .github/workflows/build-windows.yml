@@ -88,9 +88,33 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           go build -trimpath -ldflags '-s -w' -o dist\wx_channel.exe .
 
+          # CGO links against the MinGW C/C++ runtimes. Bundle them beside the
+          # executable so the package runs on Windows machines without MinGW.
+          $compilerPath = (Get-Command gcc -ErrorAction Stop).Source
+          $compilerDirectory = Split-Path -Parent $compilerPath
+          $compilerRoot = Split-Path -Parent $compilerDirectory
+          $runtimeDlls = @(
+            'libgcc_s_seh-1.dll',
+            'libstdc++-6.dll',
+            'libwinpthread-1.dll'
+          )
+
+          foreach ($runtimeDll in $runtimeDlls) {
+            $runtimePath = Join-Path $compilerDirectory $runtimeDll
+            if (-not (Test-Path $runtimePath)) {
+              $runtimePath = Get-ChildItem $compilerRoot -Filter $runtimeDll -File -Recurse |
+                Select-Object -First 1 -ExpandProperty FullName
+            }
+            if (-not $runtimePath -or -not (Test-Path $runtimePath)) {
+              throw "Unable to locate required MinGW runtime: $runtimeDll"
+            }
+            Copy-Item -LiteralPath $runtimePath -Destination dist
+          }
+
           Copy-Item README.md, config.yaml.example, config.yaml.full -Destination dist
           New-Item -ItemType Directory -Force -Path dist\docs | Out-Null
           Copy-Item docs\BATCH_DOWNLOAD_GUIDE.md, docs\CONFIGURATION.md -Destination dist\docs
+          Get-ChildItem dist -File | Select-Object Name, Length
           Compress-Archive -Path dist\* -DestinationPath wx_channel_windows_x64.zip -Force
 
       - name: Upload Windows package
@@ -98,7 +122,7 @@ jobs:
         with:
           name: wx_channel_windows_x64
           path: |
-            dist/wx_channel.exe
+            dist/**
             wx_channel_windows_x64.zip
           if-no-files-found: error
           retention-days: 30

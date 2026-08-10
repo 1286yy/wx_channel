@@ -14,9 +14,10 @@ window.__wx_batch_download_manager__ = {
   isVisible: false,
   title: '视频列表',
   isDownloading: false, // 是否正在下载
-  isDownloading: false, // 是否正在下载
   stopSignal: false, // 取消下载信号
   forceRedownload: false, // 强制重新下载
+  quality: 'original', // original / best / 短边分辨率（如 1080）
+  outputMode: 'video', // video / audio
   abortController: null, // 当前请求的 AbortController
 
   // 设置视频数据
@@ -24,6 +25,8 @@ window.__wx_batch_download_manager__ = {
     this.videos = videos.slice(0, this.maxItems); // 限制最多300个
     this.selectedItems = {};
     this.currentPage = 1;
+    this.quality = 'original';
+    this.outputMode = 'video';
     if (title) this.title = title;
     console.log('[批量下载] 设置视频数据，共', this.videos.length, '个');
   },
@@ -95,6 +98,69 @@ function __wx_channels_batch_api_headers__() {
   return headers;
 }
 
+function __wx_channels_get_batch_video_specs__(video) {
+  if (!video) return [];
+  if (Array.isArray(video.spec)) return video.spec;
+
+  var media = video.objectDesc && video.objectDesc.media && video.objectDesc.media[0];
+  if (media && Array.isArray(media.spec)) return media.spec;
+  if (video.media && Array.isArray(video.media.spec)) return video.media.spec;
+  return [];
+}
+
+function __wx_channels_get_batch_quality_value__(spec) {
+  if (!spec) return 0;
+  var width = Number(spec.width || 0);
+  var height = Number(spec.height || 0);
+  if (width > 0 && height > 0) return Math.min(width, height);
+  return Math.max(width, height, 0);
+}
+
+function __wx_channels_collect_batch_qualities__(videos) {
+  var seen = {};
+  (videos || []).forEach(function (video) {
+    __wx_channels_get_batch_video_specs__(video).forEach(function (spec) {
+      if (!spec || !spec.fileFormat) return;
+      var quality = __wx_channels_get_batch_quality_value__(spec);
+      if (quality > 0) seen[quality] = true;
+    });
+  });
+
+  return Object.keys(seen).map(function (value) {
+    return Number(value);
+  }).sort(function (a, b) {
+    return b - a;
+  });
+}
+
+function __wx_channels_pick_batch_spec__(video, requestedQuality) {
+  if (!requestedQuality || requestedQuality === 'original') return null;
+
+  var specs = __wx_channels_get_batch_video_specs__(video).filter(function (spec) {
+    return spec && spec.fileFormat && __wx_channels_get_batch_quality_value__(spec) > 0;
+  });
+  if (specs.length === 0) return null;
+
+  specs.sort(function (a, b) {
+    var qualityDiff = __wx_channels_get_batch_quality_value__(b) - __wx_channels_get_batch_quality_value__(a);
+    if (qualityDiff !== 0) return qualityDiff;
+    return Number((b.width || 0) * (b.height || 0)) - Number((a.width || 0) * (a.height || 0));
+  });
+
+  if (requestedQuality === 'best') return specs[0];
+
+  var target = Number(requestedQuality);
+  if (!target) return null;
+
+  var lowerOrEqual = specs.filter(function (spec) {
+    return __wx_channels_get_batch_quality_value__(spec) <= target;
+  });
+  if (lowerOrEqual.length > 0) return lowerOrEqual[0];
+
+  // 没有低于目标的规格时，使用最接近的更高规格，避免任务无可用地址。
+  return specs[specs.length - 1];
+}
+
 // ==================== 显示批量下载弹窗 ====================
 function __show_batch_download_ui__(videos, title) {
   if (!videos || videos.length === 0) {
@@ -128,6 +194,13 @@ function __show_batch_download_ui__(videos, title) {
   // 根据页面类型构建统计文本
   var statsText = '';
   var currentPath = window.location.pathname;
+  var detectedQualities = __wx_channels_collect_batch_qualities__(videos);
+  var qualityOptionsHTML =
+    '<option value="original">原始画质（默认）</option>' +
+    '<option value="best">最高可用清晰度</option>';
+  detectedQualities.forEach(function (quality) {
+    qualityOptionsHTML += '<option value="' + quality + '">' + quality + 'P</option>';
+  });
 
   if (currentPath.includes('/pages/home')) {
     // Home页：显示"X 个视频"
@@ -184,6 +257,24 @@ function __show_batch_download_ui__(videos, title) {
     '</label>' +
     '<span id="batch-selected-count" style="font-size:13px;color:#07c160;">已选 0 个</span>' +
     '</div>' +
+
+    // 下载内容和画质
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">' +
+    '<label style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:#999;">' +
+    '<span>下载内容</span>' +
+    '<select id="batch-output-mode" style="width:100%;background:#202020;color:#e5e5e5;border:1px solid rgba(255,255,255,0.14);padding:7px 8px;border-radius:5px;font-size:13px;outline:none;">' +
+    '<option value="video">视频</option>' +
+    '<option value="audio">仅音频（MP3）</option>' +
+    '</select>' +
+    '</label>' +
+    '<label style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:#999;">' +
+    '<span>视频清晰度</span>' +
+    '<select id="batch-quality-select" style="width:100%;background:#202020;color:#e5e5e5;border:1px solid rgba(255,255,255,0.14);padding:7px 8px;border-radius:5px;font-size:13px;outline:none;">' +
+    qualityOptionsHTML +
+    '</select>' +
+    '</label>' +
+    '</div>' +
+    '<div id="batch-quality-hint" style="font-size:12px;color:#777;line-height:1.5;margin:-4px 0 12px;">目标清晰度不存在时，将自动选择不高于目标的最接近规格。</div>' +
 
     // 下载和取消按钮容器
     '<div style="display:flex;gap:8px;margin-bottom:12px;">' +
@@ -248,6 +339,26 @@ function __show_batch_download_ui__(videos, title) {
     // 下载
     document.getElementById('batch-download-btn').onclick = function () {
       __batch_download_selected__();
+    };
+
+    document.getElementById('batch-quality-select').onchange = function () {
+      __wx_batch_download_manager__.quality = this.value;
+    };
+
+    document.getElementById('batch-output-mode').onchange = function () {
+      __wx_batch_download_manager__.outputMode = this.value;
+      var qualitySelect = document.getElementById('batch-quality-select');
+      var qualityHint = document.getElementById('batch-quality-hint');
+      var audioOnly = this.value === 'audio';
+      if (qualitySelect) {
+        qualitySelect.disabled = audioOnly;
+        qualitySelect.style.opacity = audioOnly ? '0.45' : '1';
+      }
+      if (qualityHint) {
+        qualityHint.textContent = audioOnly
+          ? '仅音频会提取为 MP3；视频文件只作临时转换使用，完成后自动删除。'
+          : '目标清晰度不存在时，将自动选择不高于目标的最接近规格。';
+      }
     };
 
     // 取消下载
@@ -818,7 +929,8 @@ async function __batch_download_selected__() {
   __wx_batch_download_manager__.isDownloading = true;
   __wx_batch_download_manager__.stopSignal = false;
 
-  __wx_log({ msg: '🚀 开始批量下载 ' + formattedVideos.length + ' 个视频（后端并发）...' });
+  var outputLabel = __wx_batch_download_manager__.outputMode === 'audio' ? 'MP3 音频' : '视频';
+  __wx_log({ msg: '🚀 开始批量下载 ' + formattedVideos.length + ' 个' + outputLabel + '（后端并发）...' });
 
   // 显示进度和取消按钮
   var progressDiv = document.getElementById('batch-download-progress');
@@ -843,8 +955,12 @@ async function __batch_download_selected__() {
     // 构建批量下载请求数据
     var batchVideos = formattedVideos.map(function(video) {
       var authorName = video.nickname || (video.contact && video.contact.nickname) || '未知作者';
+      var requestedQuality = __wx_batch_download_manager__.outputMode === 'audio'
+        ? 'original'
+        : __wx_batch_download_manager__.quality;
+      var selectedSpec = __wx_channels_pick_batch_spec__(video, requestedQuality);
       var normalizedDownload = typeof __wx_channels_normalize_video_download__ === 'function'
-        ? __wx_channels_normalize_video_download__(video, null)
+        ? __wx_channels_normalize_video_download__(video, selectedSpec)
         : {
           mode: 'original',
           url: video.url || '',
@@ -853,11 +969,15 @@ async function __batch_download_selected__() {
           height: 0,
           fileFormat: ''
         };
+      var title = video.title || video.id || String(Date.now());
+      if (__wx_batch_download_manager__.outputMode === 'video' && normalizedDownload.qualityInfo) {
+        title += '_' + normalizedDownload.qualityInfo;
+      }
 
       return {
         id: video.id || '',
         url: normalizedDownload.url || video.url || '',
-        title: video.title || video.id || String(Date.now()),
+        title: title,
         author: authorName,
         headers: {
           Referer: location.href,
@@ -870,6 +990,7 @@ async function __batch_download_selected__() {
         width: normalizedDownload.width || 0,
         height: normalizedDownload.height || 0,
         fileFormat: normalizedDownload.fileFormat || '',
+        outputMode: __wx_batch_download_manager__.outputMode,
         durationMs: video.duration || 0,
         size: video.size || 0,
         sizeMB: __format_batch_size_mb__(video.size || 0),

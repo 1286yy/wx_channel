@@ -38,74 +38,6 @@ type BatchHandler struct {
 	cancelFunc      context.CancelFunc // 用于取消时立即中断下载
 }
 
-// BatchTask 批量下载任务
-type BatchTask struct {
-	ID              string            `json:"id"`
-	URL             string            `json:"url"`
-	Title           string            `json:"title"`
-	AuthorName      string            `json:"authorName,omitempty"` // 兼容旧格式
-	Author          string            `json:"author,omitempty"`     // 新格式
-	Headers         map[string]string `json:"headers,omitempty"`
-	UserAgent       string            `json:"userAgent,omitempty"`
-	SourceURL       string            `json:"sourceUrl,omitempty"`
-	Key             string            `json:"key,omitempty"`             // 加密密钥（新方式，后端生成解密数组）
-	DecryptorPrefix string            `json:"decryptorPrefix,omitempty"` // 解密前缀（旧方式，前端传递）
-	PrefixLen       int               `json:"prefixLen,omitempty"`
-	FileFormat      string            `json:"fileFormat,omitempty"`
-	Status          string            `json:"status"` // pending, downloading, done, failed
-	Error           string            `json:"error,omitempty"`
-	Progress        float64           `json:"progress,omitempty"`
-	DownloadedMB    float64           `json:"downloadedMB,omitempty"`
-	TotalMB         float64           `json:"totalMB,omitempty"`
-	// 额外字段用于下载记录（批量下载JSON格式）
-	Duration   string `json:"duration,omitempty"`   // 时长字符串，如 "00:22"
-	SizeMB     string `json:"sizeMB,omitempty"`     // 大小字符串，如 "28.77MB"
-	Cover      string `json:"cover,omitempty"`      // 封面URL（批量下载格式）
-	Resolution string `json:"resolution,omitempty"` // 分辨率
-	PageSource string `json:"pageSource,omitempty"` // 页面来源（batch_console/batch_feed/batch_home等）
-	// 统计数据字段
-	PlayCount    string `json:"playCount,omitempty"`    // 播放量（字符串格式）
-	LikeCount    string `json:"likeCount,omitempty"`    // 点赞数（字符串格式）
-	CommentCount string `json:"commentCount,omitempty"` // 评论数（字符串格式）
-	FavCount     string `json:"favCount,omitempty"`     // 收藏数（字符串格式）
-	ForwardCount string `json:"forwardCount,omitempty"` // 转发数（字符串格式）
-	CreateTime   string `json:"createTime,omitempty"`   // 创建时间
-	IPRegion     string `json:"ipRegion,omitempty"`     // IP所在地
-	// 兼容数据库导出格式
-	VideoURL   string `json:"videoUrl,omitempty"`   // 视频URL（数据库格式）
-	CoverURL   string `json:"coverUrl,omitempty"`   // 封面URL（数据库格式）
-	DecryptKey string `json:"decryptKey,omitempty"` // 解密密钥（数据库格式）
-	DurationMs int64  `json:"durationMs,omitempty"` // 时长毫秒（数据库格式，字段名为duration但类型是int64）
-	Size       int64  `json:"size,omitempty"`       // 大小字节（数据库格式）
-	GopeedTaskID string `json:"-"`
-	TempPath     string `json:"-"`
-	FinalPath    string `json:"-"`
-}
-
-// GetAuthor 获取作者名称，兼容两种字段
-func (t *BatchTask) GetAuthor() string {
-	if t.Author != "" {
-		return t.Author
-	}
-	return t.AuthorName
-}
-
-// GetURL 获取视频URL，兼容两种格式
-func (t *BatchTask) GetURL() string {
-	if t.URL != "" {
-		return t.URL
-	}
-	return t.VideoURL
-}
-
-// GetKey 获取解密密钥，兼容两种格式
-func (t *BatchTask) GetKey() string {
-	if t.Key != "" {
-		return t.Key
-	}
-	return t.DecryptKey
-}
-
 // Handle implements router.Interceptor
 func (h *BatchHandler) Handle(Conn *SunnyNet.HttpConn) bool {
 	// Defensive checks
@@ -138,14 +70,6 @@ func (h *BatchHandler) Handle(Conn *SunnyNet.HttpConn) bool {
 		return true
 	}
 	return false
-}
-
-// GetCover 获取封面URL，兼容两种格式
-func (t *BatchTask) GetCover() string {
-	if t.Cover != "" {
-		return t.Cover
-	}
-	return t.CoverURL
 }
 
 // NewBatchHandler 创建批量下载处理器
@@ -282,6 +206,16 @@ func (h *BatchHandler) HandleBatchStart(Conn *SunnyNet.HttpConn) bool {
 		return true
 	}
 
+	for i := range req.Videos {
+		if normalizeBatchOutputMode(req.Videos[i].OutputMode) == batchOutputAudio {
+			if _, err := services.FindFFmpeg(); err != nil {
+				h.sendErrorResponse(Conn, fmt.Errorf("仅音频下载需要 FFmpeg：请将 ffmpeg.exe 放到 wx_channel.exe 同一目录，或设置 WX_CHANNEL_FFMPEG_PATH"))
+				return true
+			}
+			break
+		}
+	}
+
 	h.mu.RLock()
 	busy := h.running || h.cancelFunc != nil
 	oldTasks := append([]BatchTask(nil), h.tasks...)
@@ -330,6 +264,7 @@ func (h *BatchHandler) HandleBatchStart(Conn *SunnyNet.HttpConn) bool {
 			DecryptorPrefix: v.DecryptorPrefix,
 			PrefixLen:       v.PrefixLen,
 			FileFormat:      v.FileFormat,
+			OutputMode:      normalizeBatchOutputMode(v.OutputMode),
 			Status:          "pending",
 			// 保留额外字段
 			Duration:     v.Duration,
@@ -523,10 +458,11 @@ func (h *BatchHandler) downloadVideo(ctx context.Context, task *BatchTask, downl
 		filenameTemplate = cfg.DownloadFilenameTemplate
 	}
 
-	if !forceRedownload && task.ID != "" && h.downloadService != nil {
-		if exists, err := h.downloadService.GetByID(task.ID); err == nil && exists != nil && exists.FilePath != "" {
+	recordID := task.GetRecordID()
+	if !forceRedownload && recordID != "" && h.downloadService != nil {
+		if exists, err := h.downloadService.GetByID(recordID); err == nil && exists != nil && exists.FilePath != "" {
 			if _, statErr := os.Stat(exists.FilePath); statErr == nil {
-				utils.Info("⏭️ [批量下载] 视频已存在，跳过: ID=%s", task.ID)
+				utils.Info("⏭️ [批量下载] 文件已存在，跳过: ID=%s", recordID)
 				h.saveDownloadRecord(task, exists.FilePath, "completed")
 				return nil
 			}
@@ -545,7 +481,11 @@ func (h *BatchHandler) downloadVideo(ctx context.Context, task *BatchTask, downl
 		SizeBytes:  task.Size,
 		SizeText:   task.SizeMB,
 	}, includeVideoID, filenameTemplate)
-	cleanFilename = utils.EnsureExtension(cleanFilename, ".mp4")
+	currentExt := strings.ToLower(filepath.Ext(cleanFilename))
+	if currentExt == ".mp4" || currentExt == ".mp3" {
+		cleanFilename = strings.TrimSuffix(cleanFilename, filepath.Ext(cleanFilename))
+	}
+	cleanFilename = utils.EnsureExtension(cleanFilename, task.GetOutputExtension())
 	desiredPath := task.FinalPath
 	if strings.TrimSpace(desiredPath) == "" {
 		desiredPath = filepath.Join(savePath, cleanFilename)
@@ -780,6 +720,23 @@ func (h *BatchHandler) downloadVideoOnce(ctx context.Context, task *BatchTask, d
 		utils.Info("✓ [批量下载] 解密完成")
 	}
 
+	if task.IsAudioOnly() {
+		utils.Info("🎵 [批量下载] 开始提取 MP3 音频...")
+		audioTempPath := desiredPath + "." + sanitizeBatchRecordIDSuffix(tmpHint) + ".audio.tmp.mp3"
+		_ = os.Remove(audioTempPath)
+		if err := services.ExtractMP3(ctx, actualPath, audioTempPath); err != nil {
+			_ = os.Remove(audioTempPath)
+			h.cleanupTaskArtifacts(task.GopeedTaskID, actualPath, true)
+			task.GopeedTaskID = ""
+			return "", fmt.Errorf("提取音频失败: %v", err)
+		}
+		if err := os.Remove(actualPath); err != nil && !os.IsNotExist(err) {
+			utils.Warn("删除音频转换临时视频失败: %v", err)
+		}
+		actualPath = audioTempPath
+		utils.Info("✓ [批量下载] MP3 音频提取完成")
+	}
+
 	finalPath, err := utils.MoveFileToAvailablePath(actualPath, desiredPath)
 	if err != nil {
 		h.cleanupTaskArtifacts(task.GopeedTaskID, actualPath, true)
@@ -827,14 +784,6 @@ func firstNonEmpty(values ...string) string {
 
 // saveDownloadRecord 保存下载记录到数据库
 func (h *BatchHandler) saveDownloadRecord(task *BatchTask, filePath string, status string) {
-	// 检查DB中是否已存在记录
-	if h.downloadService != nil {
-		if existing, err := h.downloadService.GetByID(task.ID); err == nil && existing != nil {
-			utils.Info("📝 [下载记录] 记录已存在(DB)，跳过保存: %s - %s", task.Title, task.GetAuthor())
-			return
-		}
-	}
-
 	// 获取文件大小
 	var fileSize int64 = 0
 	if stat, err := os.Stat(filePath); err == nil {
@@ -866,8 +815,13 @@ func (h *BatchHandler) saveDownloadRecord(task *BatchTask, filePath string, stat
 	// 创建下载记录
 	// 使用格式化后的文件名作为标题，确保与实际文件名一致
 	cleanTitle := utils.CleanFilename(task.Title)
+	format := "mp4"
+	if task.IsAudioOnly() {
+		format = "mp3"
+		resolution = ""
+	}
 	record := &database.DownloadRecord{
-		ID:           task.ID,
+		ID:           task.GetRecordID(),
 		VideoID:      task.ID,
 		Title:        cleanTitle,
 		Author:       task.GetAuthor(),
@@ -875,7 +829,7 @@ func (h *BatchHandler) saveDownloadRecord(task *BatchTask, filePath string, stat
 		Duration:     duration,
 		FileSize:     fileSize,
 		FilePath:     filePath,
-		Format:       "mp4",
+		Format:       format,
 		Resolution:   resolution,
 		Status:       status,
 		DownloadTime: time.Now(),

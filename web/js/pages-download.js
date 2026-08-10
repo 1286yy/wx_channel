@@ -2067,6 +2067,8 @@ async function startBatchDownload() {
         return;
     }
 
+    videos = prepareConsoleBatchVideos(videos);
+
     try {
         const result = await ApiClient.startBatchDownload(videos, forceRedownload);
         if (result.success) {
@@ -2082,6 +2084,32 @@ async function startBatchDownload() {
     } catch (e) {
         showMessage('请求失败: ' + e.message, 'error');
     }
+}
+
+function toggleConsoleBatchQuality() {
+    const outputMode = document.getElementById('batchOutputMode')?.value || 'video';
+    const qualitySelect = document.getElementById('batchQualitySelect');
+    const hint = document.getElementById('batchOutputHint');
+    const audioOnly = outputMode === 'audio';
+
+    if (qualitySelect) {
+        qualitySelect.disabled = audioOnly;
+        qualitySelect.style.opacity = audioOnly ? '0.55' : '1';
+    }
+    if (hint) {
+        hint.textContent = audioOnly
+            ? '仅音频会输出 192 kbps MP3；需要将 ffmpeg.exe 放在程序同目录或配置其路径。'
+            : 'JSON 中包含 spec 画质数据时可自动匹配；否则沿用该条记录现有的视频地址。';
+    }
+}
+
+function prepareConsoleBatchVideos(videos) {
+    const outputMode = document.getElementById('batchOutputMode')?.value || 'video';
+    const quality = document.getElementById('batchQualitySelect')?.value || 'original';
+    if (!window.BatchDownloadOptions) {
+        return videos.map(video => ({ ...video, outputMode }));
+    }
+    return window.BatchDownloadOptions.prepareVideos(videos, { outputMode, quality });
 }
 
 function startBatchProgressMonitoring() {
@@ -2936,7 +2964,7 @@ async function retryFailedTasks() {
 
     try {
         const forceRedownload = document.getElementById('forceRedownload').checked;
-        const result = await ApiClient.startBatchDownload(retryVideos, forceRedownload);
+        const result = await ApiClient.startBatchDownload(prepareConsoleBatchVideos(retryVideos), forceRedownload);
 
         if (result.success) {
             showMessage(`重试任务已提交，共 ${retryVideos.length} 个视频`, 'success');

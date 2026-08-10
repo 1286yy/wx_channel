@@ -1523,7 +1523,10 @@ func validatePathInBase(baseDir, targetPath string, allowDir bool) (string, erro
 		realBaseDir = absBaseDir
 	}
 
-	if !isPathWithinBase(realBaseDir, absPath) {
+	// Keep the initial lexical check in the same path representation. On
+	// Windows, EvalSymlinks may expand an 8.3 short path while absPath remains
+	// short, which would otherwise reject a valid child path.
+	if !isPathWithinBase(absBaseDir, absPath) {
 		return "", &pathValidationError{status: http.StatusForbidden, msg: "access to path outside downloads directory is forbidden"}
 	}
 

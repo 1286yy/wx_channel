@@ -7,21 +7,55 @@ on:
     branches: [ "master", "main" ]
 
 jobs:
-
   build:
     name: Build & Test
     runs-on: ubuntu-latest
-    
+    env:
+      CGO_ENABLED: '1'
+      CGO_CFLAGS: '-O2 -g -std=gnu17'
+
     steps:
-    - uses: actions/checkout@v3
+      - name: Check out source
+        uses: actions/checkout@v4
 
-    - name: Set up Go
-      uses: actions/setup-go@v4
-      with:
-        go-version: '1.21'
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
 
-    - name: Build
-      run: go build -v ./...
+      - name: Restore SunnyNet binary resources
+        shell: bash
+        run: |
+          set -euo pipefail
 
-    - name: Test
-      run: go test -v ./...
+          resource_commit='505b77b76da5872e8466a327dc6e574c42f7700c'
+
+          restore_resource() {
+            resource_architecture="$1"
+            expected_blob="$2"
+            target_directory="pkg/sunnynet/Resource/nfapi/dll/${resource_architecture}"
+            target_file="${target_directory}/nfapi.dll"
+            resource_url="https://raw.githubusercontent.com/qtgolang/SunnyNet/${resource_commit}/src/Resource/nfapi/dll/${resource_architecture}/nfapi.dll"
+
+            mkdir -p "${target_directory}"
+            curl --fail --location --retry 3 --output "${target_file}" "${resource_url}"
+
+            actual_blob="$(git hash-object "${target_file}")"
+            if [[ "${actual_blob}" != "${expected_blob}" ]]; then
+              echo "SunnyNet resource hash mismatch: ${target_file}" >&2
+              exit 1
+            fi
+          }
+
+          restore_resource 'win32' '4babd31cefabef6cb74c5d3c004ac8c8b5a24280'
+          restore_resource 'x64' 'e68fd1eb32a40875df3f56ef33047cfad4e33d67'
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Build
+        run: go build -v ./...
+
+      - name: Test
+        run: go test -v ./...
